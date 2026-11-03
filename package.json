@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "start": "python3 -m http.server 8787 --bind 127.0.0.1"
+    "start": "python3 -m http.server 8787 --bind 127.0.0.1",
+    "start:lan": "python3 -m http.server 8787 --bind 0.0.0.0"
   }
 }
