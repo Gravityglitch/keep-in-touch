@@ -75,6 +75,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .timeline .d { font-family: var(--mono); font-size: 13px; color: var(--stone); display: flex; justify-content: space-between; }
 .chip { display: inline-block; font-family: var(--mono); font-size: 11px; background: var(--line); border-radius: 999px; padding: 2px 10px; }
 .notes { white-space: pre-wrap; color: var(--ink); }
+.rnote { flex: 1; text-align: left; padding: 0; min-height: 0; }
+.row .sub + .sub { white-space: normal; color: var(--ink); font-size: 14px; }
 
 /* sheet */
 .scrim { position: fixed; inset: 0; background: rgba(31, 29, 26, 0.35); backdrop-filter: blur(3px); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }

@@ -39,7 +39,7 @@ function header(title, nowMs) {
 function row(friend, s, nowMs) {
   const last = lastCatchup(friend);
   let sub;
-  if (friend.scheduled) sub = `Scheduled ${fmtDate(friend.scheduled)}`;
+  if (friend.scheduled) sub = `Scheduled ${fmtDate(friend.scheduled)}${friend.reminderNote ? " · " + friend.reminderNote : ""}`;
   else if (s.bucket === "soon") sub = `Due in ${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"}${last?.how ? " · " + last.how.toLowerCase() : ""}`;
   else sub = last ? `${ago(last.date, nowMs)}${last.how ? " · " + last.how.toLowerCase() : ""}` : "No catch-ups yet";
   const right = s.bucket === "overdue" ? `<span class="right over">+${s.daysOver}d</span>`
@@ -72,7 +72,7 @@ function remindersView(nowMs) {
   const later = g.ok.filter(({ status: s }) => s.daysLeft <= 31);
   const rrow = ({ friend, status: s }) => `<div class="row">
       <button class="avatar" data-open="${friend.id}">${esc(initials(friend.name))}</button>
-      <button class="body" data-open="${friend.id}" style="text-align:left"><div class="name">${esc(friend.name)}</div><div class="sub mono">Due ${fmtDate(s.due)}</div></button>
+      <button class="body" data-open="${friend.id}" style="text-align:left"><div class="name">${esc(friend.name)}</div><div class="sub mono">Due ${fmtDate(s.due)}${friend.scheduled ? " · scheduled" : ""}</div>${friend.reminderNote ? `<div class="sub">${esc(friend.reminderNote)}</div>` : ""}</button>
       ${s.daysOver ? `<span class="right over">+${s.daysOver}d</span>` : ""}
       <button class="act" data-snooze="${friend.id}" aria-label="Snooze a week"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button class="act" data-schedule="${friend.id}" aria-label="Schedule"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button></div>`;
@@ -97,7 +97,7 @@ function detailView(f, nowMs) {
     <div class="section">Reminder</div>
     <div class="card"><button class="line" style="width:100%" data-edit-friend="${f.id}"><span>Remind me ${cadenceLabel(f.cadenceDays).replace("every", "every")}</span><span class="stone">›</span></button>
       <div class="line mono stone" style="font-size:13px"><span>${s.bucket === "overdue" ? "Overdue since" : "Next nudge"}</span><span>${fmtDate(dueDate(f, nowMs))}${f.scheduled ? " (scheduled)" : ""}</span></div>
-      ${f.scheduled ? `<div class="line"><span class="stone" style="font-size:14px">Scheduled catch-up</span><button class="btn danger" style="height:36px;padding:0" data-unschedule="${f.id}">Clear</button></div>` : ""}</div>
+      ${f.scheduled ? `<div class="line"><button class="rnote" data-schedule="${f.id}"><span class="stone" style="font-size:14px">Scheduled catch-up</span>${f.reminderNote ? `<div class="notes">${esc(f.reminderNote)}</div>` : `<div class="stone" style="font-size:14px">Tap to add a note</div>`}</button><button class="btn danger" style="height:36px;padding:0" data-unschedule="${f.id}">Clear</button></div>` : ""}</div>
     <div class="section"><span>History</span><span>${hist.length} catch-up${hist.length === 1 ? "" : "s"}</span></div>
     ${hist.length ? `<ul class="timeline">${hist.map((c) => `<li><button class="entry" data-edit-catchup="${f.id}:${c.id}"><div class="d"><span>${fmtDate(c.date, { weekday: undefined })}${c.how ? " · " + esc(c.how) : ""}</span>${c.rating ? `<span class="chip">${esc(c.rating)}</span>` : ""}</div>${c.note ? `<div class="notes">${esc(c.note)}</div>` : `<div class="stone" style="font-size:14px">Tap to add a note</div>`}</button></li>`).join("")}</ul>` : `<div class="empty">No catch-ups logged yet.</div>`}
     <div class="section">Notes</div>
@@ -126,12 +126,32 @@ function settingsView() {
 }
 
 // ---------- sheets ----------
+// History entries so the Android back gesture / browser back closes a sheet or
+// returns to the list instead of leaving the app.
+history.replaceState({}, "");
+function openDetail(id) {
+  route.friendId = id;
+  history.pushState({ detail: id }, "");
+  render();
+}
+function goBack() {
+  if (history.state?.detail) history.back();
+  else { route.friendId = null; render(); }
+}
+window.addEventListener("popstate", () => {
+  const s = history.state ?? {};
+  if (!s.sheet) $sheet.innerHTML = "";
+  const id = s.detail ?? null;
+  if (id !== route.friendId) { route.friendId = id; render(); }
+});
+
 function openSheet(html, onMount) {
+  if (!history.state?.sheet) history.pushState({ ...(history.state ?? {}), sheet: true }, "");
   $sheet.innerHTML = `<div class="scrim"><div class="sheet"><div class="handle"></div>${html}</div></div>`;
   $sheet.querySelector(".scrim").addEventListener("click", (e) => { if (e.target.classList.contains("scrim")) closeSheet(); });
   onMount?.($sheet.querySelector(".sheet"));
 }
-const closeSheet = () => { $sheet.innerHTML = ""; };
+const closeSheet = () => { $sheet.innerHTML = ""; if (history.state?.sheet) history.back(); };
 
 function logSheet(preId) {
   const sel = { who: preId ?? state.friends[0]?.id ?? null, when: "today", how: "Coffee", rating: null, reset: true };
@@ -144,7 +164,7 @@ function logSheet(preId) {
       <input type="date" data-date value="${dateStr(now())}" max="${dateStr(now())}" style="margin-top:10px;display:none"></div>
     <div class="field"><span class="lbl">How</span><div class="chips">${HOWS.map((h) => `<button data-how="${h}" class="${h === sel.how ? "on" : ""}">${h}</button>`).join("")}</div></div>
     <div class="field"><span class="lbl">How was it</span><div class="chips">${RATINGS.map((r) => `<button data-rating="${r}">${r}</button>`).join("")}</div></div>
-    <div class="field"><label>Note</label><textarea data-note placeholder="What did you talk about?"></textarea></div>
+    <div class="field"><label>Note</label><textarea data-note placeholder="What did you talk about?" data-prefill="${esc(friendById(sel.who)?.reminderNote ?? "")}">${esc(friendById(sel.who)?.reminderNote ?? "")}</textarea></div>
     <div class="toggle"><div>Reset the reminder timer<small>Restarts the interval from this date</small></div><button class="switch on" data-reset aria-label="Reset timer"></button></div>
     <button class="btn primary wide" data-save>✓ Save catch-up</button>
     <button class="link" data-sched-instead>Schedule the next one instead</button>`;
@@ -154,6 +174,7 @@ function logSheet(preId) {
       sel[key] = sel[key] === v && key === "rating" ? null : v;
       el.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle("on", x.getAttribute(attr) === sel[key]));
       if (attr === "data-when") el.querySelector("[data-date]").style.display = v === "pick" ? "" : "none";
+      if (attr === "data-who") { const ta = el.querySelector("[data-note]"); const prev = ta.dataset.prefill ?? ""; if (ta.value.trim() === prev.trim()) { ta.value = friendById(v)?.reminderNote ?? ""; ta.dataset.prefill = ta.value; } }
     }));
     toggleGroup("data-who", "who"); toggleGroup("data-when", "when"); toggleGroup("data-how", "how"); toggleGroup("data-rating", "rating");
     el.querySelector("[data-reset]").addEventListener("click", (e) => { sel.reset = !sel.reset; e.currentTarget.classList.toggle("on", sel.reset); });
@@ -167,7 +188,7 @@ function logSheet(preId) {
       if (sel.when === "yesterday") date -= DAY;
       if (sel.when === "pick") date = startOfDay(new Date(el.querySelector("[data-date]").value + "T12:00"));
       f.catchups.push({ id: uid(), date, how: sel.how, note: el.querySelector("[data-note]").value.trim(), rating: sel.rating });
-      if (sel.reset) f.scheduled = null;
+      if (sel.reset) { f.scheduled = null; f.reminderNote = ""; }
       closeSheet(); commit(); toast(`Logged catch-up with ${f.name.split(" ")[0]}`);
     });
   });
@@ -237,14 +258,15 @@ function scheduleSheet(id) {
   const quick = [["Tomorrow", 1], ["This weekend", (6 - new Date().getDay() + 7) % 7 || 7], ["Next week", 7], ["In 2 weeks", 14]];
   openSheet(`<h2>Schedule with ${esc(f.name.split(" ")[0])} <button data-close aria-label="Close">×</button></h2>
     <div class="field"><span class="lbl">When</span><div class="chips">${quick.map(([l, d]) => `<button data-q="${d}">${l}</button>`).join("")}</div></div>
-    <div class="field"><label>Or pick a date</label><input type="date" data-date value="${dateStr(now() + DAY)}" min="${dateStr(now())}"></div>
+    <div class="field"><label>Or pick a date</label><input type="date" data-date value="${f.scheduled ? dateStr(f.scheduled) : dateStr(now() + DAY)}" min="${dateStr(now())}"></div>
+    <div class="field"><label>Reminder note</label><textarea data-rnote placeholder="Plan, place, or what to bring up">${esc(f.reminderNote ?? "")}</textarea></div>
     <p class="stone" style="font-size:14px">This moves their reminder to that day. Log the catch-up afterwards to restart the ${cadenceLabel(f.cadenceDays).replace("every ", "")} cadence.</p>
     <button class="btn primary wide" data-save><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> Set reminder</button>
     <button class="link" data-ics-one>Add to calendar (.ics)</button>`, (el) => {
     el.querySelector("[data-close]").addEventListener("click", closeSheet);
     el.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { el.querySelector("[data-date]").value = dateStr(now() + Number(b.dataset.q) * DAY); el.querySelectorAll("[data-q]").forEach((x) => x.classList.toggle("on", x === b)); }));
     const pick = () => startOfDay(new Date(el.querySelector("[data-date]").value + "T12:00"));
-    el.querySelector("[data-save]").addEventListener("click", () => { f.scheduled = pick(); closeSheet(); commit(); toast(`Reminder set for ${fmtDate(f.scheduled)}`); });
+    el.querySelector("[data-save]").addEventListener("click", () => { f.scheduled = pick(); f.reminderNote = el.querySelector("[data-rnote]").value.trim(); closeSheet(); commit(); toast(`Reminder set for ${fmtDate(f.scheduled)}`); });
     el.querySelector("[data-ics-one]").addEventListener("click", () => { downloadICS([{ f, when: pick() }]); toast("Calendar file downloaded"); });
   });
 }
@@ -257,7 +279,7 @@ function checkNudges() {
   if (!due.length) return;
   state.lastNudgedDay = startOfDay(n); save(state);
   const names = due.map((f) => f.name.split(" ")[0]).join(", ");
-  const body = due.length === 1 ? `Time to reach out to ${names}.` : `${due.length} friends to reach out to: ${names}.`;
+  const body = due.length === 1 ? `Time to reach out to ${names}.${due[0].reminderNote ? " " + due[0].reminderNote : ""}` : `${due.length} friends to reach out to: ${names}.`;
   if (state.settings.notifications && "Notification" in window && Notification.permission === "granted") {
     new Notification("Keep in touch", { body, icon: "icon.svg" });
   } else toast(body, 5000);
@@ -301,17 +323,17 @@ document.addEventListener("click", (e) => {
   const d = t.dataset;
   if (d.tab) { route = { tab: d.tab, friendId: null }; render(); }
   else if (d.go) { route = { tab: d.go, friendId: null }; render(); }
-  else if (d.open) { route.friendId = d.open; render(); }
-  else if ("back" in d) { route.friendId = null; render(); }
+  else if (d.open) openDetail(d.open);
+  else if ("back" in d) goBack();
   else if ("addFriend" in d) friendSheet(null);
   else if (d.editFriend) friendSheet(friendById(d.editFriend));
   else if (d.schedule) scheduleSheet(d.schedule);
   else if (d.unschedule) { friendById(d.unschedule).scheduled = null; commit(); toast("Scheduled reminder cleared"); }
   else if (d.snooze) { const f = friendById(d.snooze); f.scheduled = Math.max(startOfDay(now()), dueDate(f, now())) + 7 * DAY; commit(); toast("Snoozed a week"); }
-  else if (d.caught) { const f = friendById(d.caught); f.catchups.push({ id: uid(), date: startOfDay(now()), how: "", note: "", rating: null }); f.scheduled = null; commit(); toast("Nice. Timer reset."); }
+  else if (d.caught) { const f = friendById(d.caught); f.catchups.push({ id: uid(), date: startOfDay(now()), how: "", note: "", rating: null }); f.scheduled = null; f.reminderNote = ""; commit(); toast("Nice. Timer reset."); }
   else if (d.editCatchup) { const [fid, cid] = d.editCatchup.split(":"); const f = friendById(fid); catchupSheet(f, f.catchups.find((c) => c.id === cid)); }
   else if (d.editNote) noteSheet(friendById(d.editNote));
-  else if (d.delFriend) { const f = friendById(d.delFriend); if (confirm(`Remove ${f.name} and their history?`)) { state.friends = state.friends.filter((x) => x.id !== f.id); route.friendId = null; commit(); } }
+  else if (d.delFriend) { const f = friendById(d.delFriend); if (confirm(`Remove ${f.name} and their history?`)) { state.friends = state.friends.filter((x) => x.id !== f.id); commit(); goBack(); } }
   else if ("toggleNotif" in d) toggleNotifications();
   else if ("export" in d) { downloadBlob(exportJSON(state), "keep-in-touch-backup.json", "application/json"); toast("Backup downloaded"); }
   else if ("import" in d) document.getElementById("importfile").click();
