@@ -4,7 +4,7 @@ import { exportJSON, importJSON, load, save, uid } from "./store.js";
 const HOWS = ["Coffee", "Call", "Dinner", "Walk", "Text", "Other"];
 const RATINGS = ["great", "good", "short"];
 const CADENCES = [
-  ["Weekly", 7], ["Every 2 weeks", 14], ["Every 3 weeks", 21], ["Monthly", 30],
+  ["Daily", 1], ["Twice a week", 3], ["Weekly", 7], ["Every 2 weeks (bi-weekly)", 14], ["Every 3 weeks", 21], ["Monthly", 30],
   ["Every 2 months", 60], ["Quarterly", 90], ["Twice a year", 180],
 ];
 

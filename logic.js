@@ -66,6 +66,7 @@ export function ago(dateMs, now) {
 
 /** "every 3 wk", "every 2 mo" */
 export function cadenceLabel(days) {
+  if (days === 1) return "daily";
   if (days % 30 === 0) return `every ${days / 30} mo`;
   if (days % 7 === 0) return `every ${days / 7} wk`;
   return `every ${days} d`;

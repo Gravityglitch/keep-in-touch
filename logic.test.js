@@ -54,6 +54,8 @@ test("cadence labels", () => {
   assert.equal(cadenceLabel(60), "every 2 mo");
   assert.equal(cadenceLabel(30), "every 1 mo");
   assert.equal(cadenceLabel(10), "every 10 d");
+  assert.equal(cadenceLabel(1), "daily");
+  assert.equal(cadenceLabel(3), "every 3 d");
 });
 
 test("initials", () => {
