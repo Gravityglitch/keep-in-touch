@@ -8,6 +8,7 @@ const CADENCES = [
   ["Every 2 months", 60], ["Quarterly", 90], ["Twice a year", 180],
 ];
 
+const BUILD = "2026-11-04.3";
 let state = load();
 let route = { tab: "friends", friendId: null };
 const $view = document.getElementById("view");
@@ -122,7 +123,7 @@ function settingsView() {
       <button class="line" style="width:100%" data-ics><span>Download reminders as calendar (.ics)</span><span class="stone">↓</span></button>
     </div>
     <input type="file" accept="application/json" id="importfile" hidden>
-    <p class="stone mono" style="font-size:12px;margin-top:28px">${state.friends.length} friends · ${state.friends.reduce((n, f) => n + f.catchups.length, 0)} catch-ups · stored only on this device</p>`;
+    <p class="stone mono" style="font-size:12px;margin-top:28px">${state.friends.length} friends · ${state.friends.reduce((n, f) => n + f.catchups.length, 0)} catch-ups · stored only on this device · build ${BUILD}</p>`;
 }
 
 // ---------- sheets ----------
@@ -352,4 +353,12 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { re
 render();
 checkNudges();
 setInterval(checkNudges, 15 * 60 * 1000);
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+// Service worker: register, re-check for updates whenever the app comes back to
+// the foreground, and reload once when a new version takes control.
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController) location.reload(); hadController = true; });
+}
