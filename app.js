@@ -87,21 +87,21 @@ function remindersView(nowMs) {
 function detailView(f, nowMs) {
   if (!f) { route.friendId = null; return friendsView(nowMs); }
   const s = status(f, nowMs);
-  const line = s.bucket === "overdue" ? `<span class="accent">● Overdue by ${s.daysOver} days</span>` : s.daysLeft === 0 ? `<span class="accent">● Due today</span>` : `<span class="stone">● Due in ${s.daysLeft} days</span>`;
+  const line = s.bucket === "overdue" ? `<span class="accent">● Overdue by ${s.daysOver} days</span>` : s.daysLeft === 0 ? `<span class="accent">● Due today</span>` : `<span class="stone">● Due in ${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"}</span>`;
   const hist = [...f.catchups].sort((a, b) => b.date - a.date);
   return `<button class="back" data-back>‹ Friends</button>
     <div class="hero"><div class="avatar ${s.bucket === "overdue" ? "hot" : ""}">${esc(initials(f.name))}</div><div><h1>${esc(f.name)}</h1>
       <div class="stone">${f.since ? "Friend since " + esc(f.since) : ""}${f.city ? (f.since ? " · " : "") + esc(f.city) : ""}</div></div></div>
-    <div class="statusline">${line} &nbsp;<span class="stone">Cadence: ${cadenceLabel(f.cadenceDays)}</span></div>
+    <div class="statusline"><span>${line}</span><span class="stone">Cadence: ${cadenceLabel(f.cadenceDays)}</span></div>
     <div class="actions"><button class="btn primary" data-caught="${f.id}">✓ Caught up today</button><button class="btn ghost" data-schedule="${f.id}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> Schedule</button></div>
     <div class="section">Reminder</div>
     <div class="card"><button class="line" style="width:100%" data-edit-friend="${f.id}"><span>Remind me ${cadenceLabel(f.cadenceDays).replace("every", "every")}</span><span class="stone">›</span></button>
-      <div class="line mono stone" style="font-size:13px"><span>Next nudge</span><span>${fmtDate(dueDate(f, nowMs))}${f.scheduled ? " (scheduled)" : ""}</span></div>
+      <div class="line mono stone" style="font-size:13px"><span>${s.bucket === "overdue" ? "Overdue since" : "Next nudge"}</span><span>${fmtDate(dueDate(f, nowMs))}${f.scheduled ? " (scheduled)" : ""}</span></div>
       ${f.scheduled ? `<div class="line"><span class="stone" style="font-size:14px">Scheduled catch-up</span><button class="btn danger" style="height:36px;padding:0" data-unschedule="${f.id}">Clear</button></div>` : ""}</div>
     <div class="section"><span>History</span><span>${hist.length} catch-up${hist.length === 1 ? "" : "s"}</span></div>
-    ${hist.length ? `<ul class="timeline">${hist.map((c) => `<li><div class="d"><span>${fmtDate(c.date, { weekday: undefined })}${c.how ? " · " + esc(c.how) : ""}</span>${c.rating ? `<span class="chip">${esc(c.rating)}</span>` : ""}</div>${c.note ? `<div>${esc(c.note)}</div>` : ""}<div><button class="stone" style="min-height:0;font-size:12px;padding:4px 0" data-del-catchup="${f.id}:${c.id}">remove</button></div></li>`).join("")}</ul>` : `<div class="empty">No catch-ups logged yet.</div>`}
+    ${hist.length ? `<ul class="timeline">${hist.map((c) => `<li><button class="entry" data-edit-catchup="${f.id}:${c.id}"><div class="d"><span>${fmtDate(c.date, { weekday: undefined })}${c.how ? " · " + esc(c.how) : ""}</span>${c.rating ? `<span class="chip">${esc(c.rating)}</span>` : ""}</div>${c.note ? `<div class="notes">${esc(c.note)}</div>` : `<div class="stone" style="font-size:14px">Tap to add a note</div>`}</button></li>`).join("")}</ul>` : `<div class="empty">No catch-ups logged yet.</div>`}
     <div class="section">Notes</div>
-    <div class="card"><div class="line notes" style="display:block">${f.note ? esc(f.note) : '<span class="stone">Things to ask about next time.</span>'}</div></div>
+    <div class="card"><button class="line notes" style="display:block;width:100%;text-align:left" data-edit-note="${f.id}">${f.note ? esc(f.note) : '<span class="stone">Things to ask about next time. Tap to add.</span>'}</button></div>
     <p style="margin-top:28px;display:flex;gap:12px"><button class="btn ghost wide" data-edit-friend="${f.id}">Edit friend</button><button class="btn ghost danger" data-del-friend="${f.id}">Delete</button></p>`;
 }
 
@@ -173,6 +173,41 @@ function logSheet(preId) {
   });
 }
 
+function catchupSheet(f, c) {
+  const dateStr = (ms) => new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const sel = { how: c.how || "", rating: c.rating || null };
+  openSheet(`<h2>Edit catch-up <button data-close aria-label="Close">×</button></h2>
+    <div class="field"><label>Date</label><input type="date" data-date value="${dateStr(c.date)}" max="${dateStr(now())}"></div>
+    <div class="field"><span class="lbl">How</span><div class="chips">${HOWS.map((h) => `<button data-how="${h}" class="${h === sel.how ? "on" : ""}">${h}</button>`).join("")}</div></div>
+    <div class="field"><span class="lbl">How was it</span><div class="chips">${RATINGS.map((r) => `<button data-rating="${r}" class="${r === sel.rating ? "on" : ""}">${r}</button>`).join("")}</div></div>
+    <div class="field"><label>Note</label><textarea data-note placeholder="What did you talk about?">${esc(c.note || "")}</textarea></div>
+    <button class="btn primary wide" data-save>Save</button>
+    <button class="link danger" data-delete>Delete this catch-up</button>`, (el) => {
+    el.querySelector("[data-close]").addEventListener("click", closeSheet);
+    el.querySelectorAll("[data-how]").forEach((b) => b.addEventListener("click", () => { sel.how = b.dataset.how; el.querySelectorAll("[data-how]").forEach((x) => x.classList.toggle("on", x === b)); }));
+    el.querySelectorAll("[data-rating]").forEach((b) => b.addEventListener("click", () => { sel.rating = sel.rating === b.dataset.rating ? null : b.dataset.rating; el.querySelectorAll("[data-rating]").forEach((x) => x.classList.toggle("on", x.dataset.rating === sel.rating)); }));
+    el.querySelector("[data-save]").addEventListener("click", () => {
+      c.date = startOfDay(new Date(el.querySelector("[data-date]").value + "T12:00"));
+      c.how = sel.how; c.rating = sel.rating; c.note = el.querySelector("[data-note]").value.trim();
+      closeSheet(); commit(); toast("Catch-up updated");
+    });
+    el.querySelector("[data-delete]").addEventListener("click", () => {
+      if (!confirm("Delete this catch-up from the history?")) return;
+      f.catchups = f.catchups.filter((x) => x.id !== c.id); closeSheet(); commit(); toast("Removed");
+    });
+  });
+}
+
+function noteSheet(f) {
+  openSheet(`<h2>Notes for ${esc(f.name.split(" ")[0])} <button data-close aria-label="Close">×</button></h2>
+    <div class="field"><label>Things to ask about next time</label><textarea data-note style="min-height:160px">${esc(f.note || "")}</textarea></div>
+    <button class="btn primary wide" data-save>Save notes</button>`, (el) => {
+    el.querySelector("[data-close]").addEventListener("click", closeSheet);
+    const ta = el.querySelector("[data-note]"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    el.querySelector("[data-save]").addEventListener("click", () => { f.note = ta.value.trim(); closeSheet(); commit(); toast("Notes saved"); });
+  });
+}
+
 function friendSheet(existing, after) {
   const f = existing ?? { name: "", cadenceDays: 21, note: "", city: "", since: "" };
   const html = `<h2>${existing ? "Edit friend" : "New friend"} <button data-close aria-label="Close">×</button></h2>
@@ -210,7 +245,7 @@ function scheduleSheet(id) {
     el.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { el.querySelector("[data-date]").value = dateStr(now() + Number(b.dataset.q) * DAY); el.querySelectorAll("[data-q]").forEach((x) => x.classList.toggle("on", x === b)); }));
     const pick = () => startOfDay(new Date(el.querySelector("[data-date]").value + "T12:00"));
     el.querySelector("[data-save]").addEventListener("click", () => { f.scheduled = pick(); closeSheet(); commit(); toast(`Reminder set for ${fmtDate(f.scheduled)}`); });
-    el.querySelector("[data-ics-one]").addEventListener("click", () => downloadICS([{ f, when: pick() }]));
+    el.querySelector("[data-ics-one]").addEventListener("click", () => { downloadICS([{ f, when: pick() }]); toast("Calendar file downloaded"); });
   });
 }
 
@@ -271,15 +306,16 @@ document.addEventListener("click", (e) => {
   else if ("addFriend" in d) friendSheet(null);
   else if (d.editFriend) friendSheet(friendById(d.editFriend));
   else if (d.schedule) scheduleSheet(d.schedule);
-  else if (d.unschedule) { friendById(d.unschedule).scheduled = null; commit(); }
+  else if (d.unschedule) { friendById(d.unschedule).scheduled = null; commit(); toast("Scheduled reminder cleared"); }
   else if (d.snooze) { const f = friendById(d.snooze); f.scheduled = Math.max(startOfDay(now()), dueDate(f, now())) + 7 * DAY; commit(); toast("Snoozed a week"); }
   else if (d.caught) { const f = friendById(d.caught); f.catchups.push({ id: uid(), date: startOfDay(now()), how: "", note: "", rating: null }); f.scheduled = null; commit(); toast("Nice. Timer reset."); }
-  else if (d.delCatchup) { const [fid, cid] = d.delCatchup.split(":"); const f = friendById(fid); f.catchups = f.catchups.filter((c) => c.id !== cid); commit(); }
+  else if (d.editCatchup) { const [fid, cid] = d.editCatchup.split(":"); const f = friendById(fid); catchupSheet(f, f.catchups.find((c) => c.id === cid)); }
+  else if (d.editNote) noteSheet(friendById(d.editNote));
   else if (d.delFriend) { const f = friendById(d.delFriend); if (confirm(`Remove ${f.name} and their history?`)) { state.friends = state.friends.filter((x) => x.id !== f.id); route.friendId = null; commit(); } }
   else if ("toggleNotif" in d) toggleNotifications();
-  else if ("export" in d) downloadBlob(exportJSON(state), "keep-in-touch-backup.json", "application/json");
+  else if ("export" in d) { downloadBlob(exportJSON(state), "keep-in-touch-backup.json", "application/json"); toast("Backup downloaded"); }
   else if ("import" in d) document.getElementById("importfile").click();
-  else if ("ics" in d) downloadICS(state.friends.map((f) => ({ f, when: dueDate(f, now()) })));
+  else if ("ics" in d) { downloadICS(state.friends.map((f) => ({ f, when: dueDate(f, now()) }))); toast("Calendar file downloaded"); }
 });
 document.addEventListener("change", async (e) => {
   if (e.target.matches("[data-nudge-hour]")) { state.settings.nudgeHour = Number(e.target.value.split(":")[0]); save(state); }

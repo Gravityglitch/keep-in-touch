@@ -52,6 +52,7 @@ test("ago formatting", () => {
 test("cadence labels", () => {
   assert.equal(cadenceLabel(21), "every 3 wk");
   assert.equal(cadenceLabel(60), "every 2 mo");
+  assert.equal(cadenceLabel(30), "every 1 mo");
   assert.equal(cadenceLabel(10), "every 10 d");
 });
 
