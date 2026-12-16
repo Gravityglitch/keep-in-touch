@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY, status, grouped, ago, cadenceLabel, initials, nudgesFor, startOfDay, lastCatchup } from "./logic.js";
+import { DAY, status, grouped, ago, cadenceLabel, fmtDate, initials, nudgesFor, startOfDay, lastCatchup, progress } from "./logic.js";
 
 const now = new Date("2026-11-04T15:00:00").getTime();
 const friend = (over = {}) => ({ id: "x", name: "Priya Natarajan", cadenceDays: 21, catchups: [], createdAt: now, scheduled: null, ...over });
@@ -44,18 +44,19 @@ test("lastCatchup picks the newest", () => {
 test("ago formatting", () => {
   assert.equal(ago(now, now), "today");
   assert.equal(ago(now - DAY, now), "yesterday");
-  assert.equal(ago(now - 4 * DAY, now), "4 d ago");
-  assert.equal(ago(now - 21 * DAY, now), "3 wk ago");
-  assert.equal(ago(now - 90 * DAY, now), "3 mo ago");
+  assert.equal(ago(now - 4 * DAY, now), "4 days ago");
+  assert.equal(ago(now - 21 * DAY, now), "3 weeks ago");
+  assert.equal(ago(now - 90 * DAY, now), "3 months ago");
 });
 
 test("cadence labels", () => {
-  assert.equal(cadenceLabel(21), "every 3 wk");
-  assert.equal(cadenceLabel(60), "every 2 mo");
-  assert.equal(cadenceLabel(30), "every 1 mo");
-  assert.equal(cadenceLabel(10), "every 10 d");
-  assert.equal(cadenceLabel(1), "daily");
-  assert.equal(cadenceLabel(3), "every 3 d");
+  assert.equal(cadenceLabel(21), "every 3 weeks");
+  assert.equal(cadenceLabel(60), "every 2 months");
+  assert.equal(cadenceLabel(30), "every month");
+  assert.equal(cadenceLabel(7), "every week");
+  assert.equal(cadenceLabel(10), "every 10 days");
+  assert.equal(cadenceLabel(1), "every day");
+  assert.equal(cadenceLabel(3), "every 3 days");
 });
 
 test("initials", () => {
@@ -68,4 +69,22 @@ test("nudges only once per day and only for due-soon or overdue", () => {
   const fine = friend({ id: "f" });
   assert.deepEqual(nudgesFor([due, fine], now, 0).map((f) => f.id), ["d"]);
   assert.deepEqual(nudgesFor([due, fine], now, startOfDay(now)), []);
+});
+
+test("progress fills from the last catch-up toward the due date", () => {
+  const f = friend({ catchups: [{ id: "c", date: now - 7 * DAY }] });
+  const p = progress(f, now);
+  assert.equal(p.elapsed, 7);
+  assert.equal(p.span, 21);
+  assert.ok(Math.abs(p.p - 1 / 3) < 1e-9);
+});
+
+test("progress is capped at 1 when overdue and 0 for a fresh friend", () => {
+  assert.equal(progress(friend({ catchups: [{ id: "c", date: now - 40 * DAY }] }), now).p, 1);
+  assert.equal(progress(friend(), now).p, 0);
+});
+
+test("fmtDate uses three-letter months", () => {
+  assert.equal(fmtDate(new Date(2026, 8, 12).getTime()), "Sat 12 Sep");
+  assert.equal(fmtDate(new Date(2026, 11, 16).getTime()), "Wed 16 Dec");
 });

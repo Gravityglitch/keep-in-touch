@@ -29,4 +29,4 @@ Or host the folder on any static server (GitHub Pages works) and "Add to Home Sc
 - `store.js` – localStorage persistence and import/export
 - `sw.js`, `manifest.webmanifest`, `icon.svg` – PWA bits
 
-Design source: Stitch project "Keep in Touch – friend tracker" (`projects/12846565968191034997`).
+Design: "heat strips". Each friend is a full-width strip that fills as their catch-up comes due (lime, then saffron in the last week, vermillion once late). Host Grotesk + JetBrains Mono. Earlier design source: Stitch project "Keep in Touch – friend tracker" (`projects/12846565968191034997`).

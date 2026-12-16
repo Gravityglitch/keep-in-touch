@@ -1,4 +1,4 @@
-import { DAY, ago, cadenceLabel, dueDate, fmtDate, grouped, initials, lastCatchup, nudgesFor, startOfDay, status } from "./logic.js";
+import { DAY, MONTHS, WEEKDAYS, ago, cadenceLabel, dueDate, fmtDate, grouped, initials, lastCatchup, nudgesFor, progress, startOfDay, status } from "./logic.js";
 import { exportJSON, importJSON, load, save, uid } from "./store.js";
 
 const HOWS = ["Coffee", "Call", "Dinner", "Walk", "Text", "Other"];
@@ -8,7 +8,7 @@ const CADENCES = [
   ["Every 2 months", 60], ["Quarterly", 90], ["Twice a year", 180],
 ];
 
-const BUILD = "2026-11-04.3";
+const BUILD = "2026-12-16.2";
 let state = load();
 let route = { tab: "friends", friendId: null };
 const $view = document.getElementById("view");
@@ -21,109 +21,155 @@ const friendById = (id) => state.friends.find((f) => f.id === id);
 const now = () => Date.now();
 
 // ---------- rendering ----------
+const BUCKET = { overdue: "late", soon: "soon", ok: "ok" };
+const ICON = {
+  cal: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>`,
+  snooze: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  sliders: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/></svg>`,
+  check: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+};
+let entered = false;
+
 function render() {
   const nowMs = now();
+  const onList = !route.friendId && route.tab === "friends";
   if (route.friendId) $view.innerHTML = detailView(friendById(route.friendId), nowMs);
   else if (route.tab === "friends") $view.innerHTML = friendsView(nowMs);
   else if (route.tab === "reminders") $view.innerHTML = remindersView(nowMs);
   else $view.innerHTML = settingsView();
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === route.tab));
-  $fab.style.display = route.tab === "settings" ? "none" : "";
+  // the strips grow in the first time the list is shown, not on every save
+  $view.classList.toggle("enter", onList && !entered);
+  if (onList) entered = true;
+  document.querySelectorAll(".dock .tab").forEach((t) => t.classList.toggle("active", !route.friendId && t.dataset.tab === route.tab));
   window.scrollTo(0, 0);
 }
 
-function header(title, nowMs) {
-  return `<header class="header"><div><div class="date">${fmtDate(nowMs)}</div><h1>${title}</h1></div>
-    <button class="iconbtn" data-go="settings" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#faf7f2"/><circle cx="15" cy="12" r="2" fill="#faf7f2"/><circle cx="8" cy="17" r="2" fill="#faf7f2"/></svg></button></header>`;
+function topRow(nowMs) {
+  return `<div class="top-row"><span class="date">${fmtDate(nowMs)}</span>
+    <button class="iconbtn" data-go="settings" aria-label="Settings">${ICON.sliders}</button></div>`;
 }
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const first = (name) => esc(name.split(" ")[0]);
 
-function row(friend, s, nowMs) {
+function strip(friend, s, nowMs, i) {
   const last = lastCatchup(friend);
-  let sub;
-  if (friend.scheduled) sub = `Scheduled ${fmtDate(friend.scheduled)}${friend.reminderNote ? " · " + friend.reminderNote : ""}`;
-  else if (s.bucket === "soon") sub = `Due in ${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"}${last?.how ? " · " + last.how.toLowerCase() : ""}`;
-  else sub = last ? `${ago(last.date, nowMs)}${last.how ? " · " + last.how.toLowerCase() : ""}` : "No catch-ups yet";
-  const right = s.bucket === "overdue" ? `<span class="right over">+${s.daysOver}d</span>`
-    : s.bucket === "soon" ? `<span class="right">${s.daysLeft}d</span>`
-    : `<span class="right">${cadenceLabel(friend.cadenceDays)}</span>`;
-  return `<div class="row">
-    <button class="avatar ${s.bucket === "overdue" ? "hot" : ""}" data-open="${friend.id}">${esc(initials(friend.name))}</button>
-    <button class="body" data-open="${friend.id}" style="text-align:left"><div class="name">${esc(friend.name)}</div><div class="sub">${esc(sub)}</div></button>
-    ${right}
-    <button class="act" data-schedule="${friend.id}" aria-label="Schedule"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
+  const how = last?.how ? last.how.toLowerCase() + " " : "";
+  let meta;
+  if (friend.scheduled) meta = `Scheduled ${fmtDate(friend.scheduled)}${friend.reminderNote ? " · " + friend.reminderNote : ""}`;
+  else meta = last ? `Last ${how}${ago(last.date, nowMs)}` : "No catch-ups yet";
+  const [val, cap] = s.bucket === "overdue" ? [plural(s.daysOver, "day"), "overdue"]
+    : s.daysLeft === 0 ? ["Today", "due"] : [plural(s.daysLeft, "day"), "to go"];
+  const label = s.bucket === "overdue" ? `${plural(s.daysOver, "day")} overdue` : s.daysLeft === 0 ? "due today" : `due in ${plural(s.daysLeft, "day")}`;
+  return `<div class="strip" data-b="${BUCKET[s.bucket]}" style="--p:${progress(friend, nowMs).p.toFixed(3)};--i:${i}">
+    <span class="fill" aria-hidden="true"></span>
+    <button class="strip-main" data-open="${friend.id}" aria-label="${esc(friend.name)}, ${label}"><span class="nm">${esc(friend.name)}</span><span class="meta">${esc(meta)}</span></button>
+    <span class="num" aria-hidden="true"><b>${val}</b><small>${cap}</small></span>
+    <button class="act labelled" data-schedule="${friend.id}" aria-label="Schedule with ${esc(friend.name)}">${ICON.cal}<small>Plan</small></button>
   </div>`;
 }
 
 function friendsView(nowMs) {
-  const g = grouped(state.friends, nowMs);
   if (!state.friends.length) {
-    return header("Keep in touch", nowMs) + `<div class="empty"><p>No friends yet.</p><p>Add someone you want to stay close to and how often you'd like to catch up.</p>
+    return topRow(nowMs) + `<h1 class="lede">Who do you<br>want to <span class="hl ok">keep</span><br>close?</h1>
+      <div class="empty"><p>Add a friend and how often you'd like to catch up. Their strip fills as the next catch-up comes due.</p>
       <button class="btn primary" data-add-friend>Add a friend</button></div>`;
   }
-  const sec = (label, items) => items.length ? `<div class="section"><span>${label}</span><span>${items.length}</span></div>` + items.map(({ friend, status: s }) => row(friend, s, nowMs)).join("") : "";
-  return header("Keep in touch", nowMs) +
-    `<div class="summary"><b>${g.overdue.length} overdue</b> · ${g.soon.length} due this week · ${g.ok.length} on track</div>` +
-    sec("Overdue", g.overdue) + sec("Coming up", g.soon) + sec("On track", g.ok) +
-    `<p style="margin-top:28px"><button class="btn ghost wide" data-add-friend>+ Add a friend</button></p>`;
+  const g = grouped(state.friends, nowMs);
+  const parts = [];
+  if (g.overdue.length) parts.push(`<span class="hl late">${g.overdue.length} waiting</span>`);
+  if (g.soon.length) parts.push(`<span class="hl soon">${g.soon.length} this week</span>`);
+  if (g.ok.length) parts.push(`<span class="soft">${g.ok.length} on track</span>`);
+  const lede = g.overdue.length || g.soon.length
+    ? parts.join("<br>")
+    : `<span class="hl ok">Everyone</span><br>is on track`;
+  let i = 0;
+  const sec = (label, items) => items.length
+    ? `<h2 class="label"><span>${label}</span><span>${items.length}</span></h2><div class="strips">${items.map(({ friend, status: s }) => strip(friend, s, nowMs, i++)).join("")}</div>`
+    : "";
+  return topRow(nowMs) + `<h1 class="lede">${lede}</h1>` +
+    `<p class="key"><span class="key-bar" aria-hidden="true"></span>Each bar fills up as your next catch-up comes due.</p>` +
+    sec("Waiting on you", g.overdue) + sec("This week", g.soon) + sec("On track", g.ok) +
+    `<button class="add" data-add-friend><span class="plus" aria-hidden="true">+</span>Add a friend</button>`;
 }
 
 function remindersView(nowMs) {
   const g = grouped(state.friends, nowMs);
-  const week = [...g.overdue, ...g.soon];
-  const later = g.ok.filter(({ status: s }) => s.daysLeft <= 31);
-  const rrow = ({ friend, status: s }) => `<div class="row">
-      <button class="avatar" data-open="${friend.id}">${esc(initials(friend.name))}</button>
-      <button class="body" data-open="${friend.id}" style="text-align:left"><div class="name">${esc(friend.name)}</div><div class="sub mono">Due ${fmtDate(s.due)}${friend.scheduled ? " · scheduled" : ""}</div>${friend.reminderNote ? `<div class="sub">${esc(friend.reminderNote)}</div>` : ""}</button>
-      ${s.daysOver ? `<span class="right over">+${s.daysOver}d</span>` : ""}
-      <button class="act" data-snooze="${friend.id}" aria-label="Snooze a week"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
-      <button class="act" data-schedule="${friend.id}" aria-label="Schedule"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button></div>`;
+  const late = g.overdue;
+  const coming = [...g.soon, ...g.ok.filter(({ status: s }) => s.daysLeft <= 31)];
+  const days = new Map();
+  for (const it of coming) { const k = startOfDay(it.status.due); if (!days.has(k)) days.set(k, []); days.get(k).push(it); }
+  const whoRow = ({ friend, status: s }) => `<li class="who-row" data-b="${BUCKET[s.bucket]}">
+      <button class="open" data-open="${friend.id}"><span class="nm">${esc(friend.name)}</span>
+        <span class="sub">${s.daysOver ? `${plural(s.daysOver, "day")} overdue` : friend.scheduled ? "Scheduled" : `Catch up ${cadenceLabel(friend.cadenceDays)}`}</span>
+        ${friend.reminderNote ? `<span class="rn">${esc(friend.reminderNote)}</span>` : ""}</button>
+      <button class="act labelled" data-snooze="${friend.id}" aria-label="Snooze ${esc(friend.name)} a week">${ICON.snooze}<small>Snooze</small></button>
+      <button class="act labelled" data-schedule="${friend.id}" aria-label="Schedule with ${esc(friend.name)}">${ICON.cal}<small>Plan</small></button></li>`;
+  const stamp = (ms, cls = "") => { const d = new Date(ms); return `<div class="stamp ${cls}"><b>${d.getDate()}</b><span>${MONTHS[d.getMonth()]} · ${WEEKDAYS[d.getDay()]}</span></div>`; };
   const notif = state.settings.notifications && "Notification" in window && Notification.permission === "granted";
-  return header("Reminders", nowMs) +
-    `<div class="banner"><span>${notif ? `Nudges arrive around ${state.settings.nudgeHour}:00 when the app is open` : "Notifications are off; you'll see nudges here"}</span><button data-go="settings">Change</button></div>` +
-    (week.length ? `<div class="section"><span>This week</span><span>${week.length} pending</span></div>` + week.map(rrow).join("") : "") +
-    (later.length ? `<div class="section"><span>Later this month</span><span>${later.length} upcoming</span></div>` + later.map(rrow).join("") : "") +
-    (!week.length && !later.length ? `<div class="empty">Nothing due in the next month. Nice.</div>` : "");
+  const total = late.length + coming.length;
+  return topRow(nowMs) +
+    `<h1 class="lede">${late.length && coming.length ? `<span class="hl late">${late.length} waiting</span><br><span class="soft">${coming.length} more<br>this month</span>`
+      : late.length ? `<span class="hl late">${plural(late.length, "friend")}</span><br><span class="soft">waiting on you</span>`
+      : coming.length ? `${plural(coming.length, "friend")}<br><span class="soft">to see this month</span>`
+      : `A quiet<br><span class="soft">month ahead</span>`}</h1>` +
+    `<div class="note-line"><span>${notif ? `Nudges around ${state.settings.nudgeHour}:00 while the app is open` : "Notifications are off; nudges show here"}</span><button data-go="settings">Change</button></div>` +
+    (late.length ? `<div class="day"><div class="stamp now"><b>Now</b><span>${late.length} waiting</span></div><ul>${late.map(whoRow).join("")}</ul></div>` : "") +
+    [...days.entries()].map(([k, items]) => `<div class="day">${stamp(k)}<ul>${items.map(whoRow).join("")}</ul></div>`).join("") +
+    (!total ? `<div class="empty"><p>Nothing due in the next month.</p></div>` : "");
 }
 
 function detailView(f, nowMs) {
   if (!f) { route.friendId = null; return friendsView(nowMs); }
   const s = status(f, nowMs);
-  const line = s.bucket === "overdue" ? `<span class="accent">● Overdue by ${s.daysOver} days</span>` : s.daysLeft === 0 ? `<span class="accent">● Due today</span>` : `<span class="stone">● Due in ${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"}</span>`;
+  const pr = progress(f, nowMs);
+  const stateLine = s.bucket === "overdue" ? `It's been ${plural(pr.elapsed, "day")}` : s.daysLeft === 0 ? "Due today" : `Due in ${plural(s.daysLeft, "day")}`;
+  const gaugeLeft = s.bucket === "overdue" ? `${plural(s.daysOver, "day")} overdue` : `${plural(pr.elapsed, "day")} since`;
   const hist = [...f.catchups].sort((a, b) => b.date - a.date);
-  return `<button class="back" data-back>‹ Friends</button>
-    <div class="hero"><div class="avatar ${s.bucket === "overdue" ? "hot" : ""}">${esc(initials(f.name))}</div><div><h1>${esc(f.name)}</h1>
-      <div class="stone">${f.since ? "Friend since " + esc(f.since) : ""}${f.city ? (f.since ? " · " : "") + esc(f.city) : ""}</div></div></div>
-    <div class="statusline"><span>${line}</span><span class="stone">Cadence: ${cadenceLabel(f.cadenceDays)}</span></div>
-    <div class="actions"><button class="btn primary" data-caught="${f.id}">✓ Caught up today</button><button class="btn ghost" data-schedule="${f.id}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> Schedule</button></div>
-    <div class="section">Reminder</div>
-    <div class="card"><button class="line" style="width:100%" data-edit-friend="${f.id}"><span>Remind me ${cadenceLabel(f.cadenceDays).replace("every", "every")}</span><span class="stone">›</span></button>
-      <div class="line mono stone" style="font-size:13px"><span>${s.bucket === "overdue" ? "Overdue since" : "Next nudge"}</span><span>${fmtDate(dueDate(f, nowMs))}${f.scheduled ? " (scheduled)" : ""}</span></div>
-      ${f.scheduled ? `<div class="line"><button class="rnote" data-schedule="${f.id}"><span class="stone" style="font-size:14px">Scheduled catch-up</span>${f.reminderNote ? `<div class="notes">${esc(f.reminderNote)}</div>` : `<div class="stone" style="font-size:14px">Tap to add a note</div>`}</button><button class="btn danger" style="height:36px;padding:0" data-unschedule="${f.id}">Clear</button></div>` : ""}</div>
-    <div class="section"><span>History</span><span>${hist.length} catch-up${hist.length === 1 ? "" : "s"}</span></div>
-    ${hist.length ? `<ul class="timeline">${hist.map((c) => `<li><button class="entry" data-edit-catchup="${f.id}:${c.id}"><div class="d"><span>${fmtDate(c.date, { weekday: undefined })}${c.how ? " · " + esc(c.how) : ""}</span>${c.rating ? `<span class="chip">${esc(c.rating)}</span>` : ""}</div>${c.note ? `<div class="notes">${esc(c.note)}</div>` : `<div class="stone" style="font-size:14px">Tap to add a note</div>`}</button></li>`).join("")}</ul>` : `<div class="empty">No catch-ups logged yet.</div>`}
-    <div class="section">Notes</div>
-    <div class="card"><button class="line notes" style="display:block;width:100%;text-align:left" data-edit-note="${f.id}">${f.note ? esc(f.note) : '<span class="stone">Things to ask about next time. Tap to add.</span>'}</button></div>
-    <p style="margin-top:28px;display:flex;gap:12px"><button class="btn ghost wide" data-edit-friend="${f.id}">Edit friend</button><button class="btn ghost danger" data-del-friend="${f.id}">Delete</button></p>`;
+  const kicker = [f.since ? "Since " + esc(f.since) : "", f.city ? esc(f.city) : ""].filter(Boolean).join(" · ");
+  const parts = esc(f.name).split(" ");
+  const nameHtml = parts.length > 1 ? `${parts[0]}<br>${parts.slice(1).join(" ")}` : parts[0];
+  const stamp = (ms) => { const d = new Date(ms); return `<div class="stamp"><b>${d.getDate()}</b><span>${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(2)}</span></div>`; };
+  return `<div class="field-hero" data-b="${BUCKET[s.bucket]}">
+      <button class="back" data-back>← Friends</button>
+      <div class="kicker">${kicker}</div>
+      <h1 class="big">${nameHtml}</h1>
+      <div class="gauge" role="img" aria-label="${pr.elapsed} of ${pr.span} days"><i style="--p:${pr.p.toFixed(3)}"></i></div>
+      <div class="gauge-l"><span>${gaugeLeft}</span><span>${cadenceLabel(f.cadenceDays)}</span></div>
+      <p class="state">${stateLine}</p>
+      <div class="actions"><button class="btn primary" data-caught="${f.id}">${ICON.check} Caught up today</button><button class="btn ghost" data-schedule="${f.id}">${ICON.cal} Schedule</button></div>
+    </div>
+    <h2 class="label"><span>Reminder</span></h2>
+    <div class="lines">
+      <button class="line" data-edit-friend="${f.id}"><span>Remind me ${cadenceLabel(f.cadenceDays)}</span><span class="chev">›</span></button>
+      <div class="line"><span class="muted">${s.bucket === "overdue" ? "Due since" : "Next nudge"}</span><span class="mono">${fmtDate(dueDate(f, nowMs))}</span></div>
+      ${f.scheduled ? `<div class="line"><button class="rnote" style="text-align:left;flex:1;padding:0" data-schedule="${f.id}"><span>Scheduled catch-up</span>${f.reminderNote ? `<div class="notes">${esc(f.reminderNote)}</div>` : `<span class="hint">Tap to add a note</span>`}</button><button class="btn danger" style="height:44px;padding:0 14px" data-unschedule="${f.id}">Clear</button></div>` : ""}
+    </div>
+    <h2 class="label"><span>History</span><span>${plural(hist.length, "catch-up")}</span></h2>
+    ${hist.length ? `<ul class="history">${hist.map((c) => `<li><button class="entry" data-edit-catchup="${f.id}:${c.id}">${stamp(c.date)}<div><div class="how">${c.how ? esc(c.how) : "Caught up"}${c.rating ? `<span class="chip">${esc(c.rating)}</span>` : ""}</div>${c.note ? `<div class="notes">${esc(c.note)}</div>` : `<div class="notes muted">Tap to add a note</div>`}</div></button></li>`).join("")}</ul>` : `<div class="empty"><p>No catch-ups logged yet.</p></div>`}
+    <h2 class="label"><span>Next time, ask about</span></h2>
+    <button class="quote" data-edit-note="${f.id}">${f.note ? esc(f.note) : '<span class="muted">Things to ask about next time. Tap to add.</span>'}</button>
+    <div class="foot-actions"><button class="btn ghost wide" data-edit-friend="${f.id}">Edit friend</button><button class="btn ghost danger" data-del-friend="${f.id}">Delete</button></div>`;
 }
 
 function settingsView() {
   const perm = "Notification" in window ? Notification.permission : "unsupported";
-  return `<header class="header"><div><h1>Settings</h1></div></header>
-    <div class="section">Reminders</div>
-    <div class="card">
-      <div class="line"><div>Browser notifications<small class="stone mono" style="display:block;font-size:12px">${perm === "granted" ? "Allowed" : perm === "denied" ? "Blocked in browser settings" : perm === "unsupported" ? "Not supported here" : "Not yet allowed"}</small></div>
-        <button class="switch ${state.settings.notifications ? "on" : ""}" data-toggle-notif aria-label="Toggle notifications"></button></div>
-      <div class="line"><span>Nudge time</span><input type="time" data-nudge-hour value="${String(state.settings.nudgeHour).padStart(2, "0")}:00" style="border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--canvas)"></div>
+  return `<div class="top-row"><button class="back" data-go="friends">← Friends</button></div>
+    <h1 class="lede">Settings</h1>
+    <h2 class="label"><span>Reminders</span></h2>
+    <div class="lines">
+      <div class="line"><div>Browser notifications<span class="hint">${perm === "granted" ? "Allowed" : perm === "denied" ? "Blocked in browser settings" : perm === "unsupported" ? "Not supported here" : "Not yet allowed"}</span></div>
+        <button class="switch ${state.settings.notifications ? "on" : ""}" data-toggle-notif aria-label="Browser notifications" aria-pressed="${state.settings.notifications ? "true" : "false"}"></button></div>
+      <label class="line"><span>Nudge time</span><input type="time" class="time-input" data-nudge-hour value="${String(state.settings.nudgeHour).padStart(2, "0")}:00"></label>
     </div>
-    <p class="stone" style="font-size:14px">Nudges fire when the app is open or installed and running. For reliable background reminders, add the app to your home screen and open it daily, or export and use your calendar.</p>
-    <div class="section">Data</div>
-    <div class="card">
-      <button class="line" style="width:100%" data-export><span>Export backup (JSON)</span><span class="stone">↓</span></button>
-      <button class="line" style="width:100%" data-import><span>Import backup</span><span class="stone">↑</span></button>
-      <button class="line" style="width:100%" data-ics><span>Download reminders as calendar (.ics)</span><span class="stone">↓</span></button>
+    <p class="hint-p">Nudges fire while the app is open or installed and running. For reminders you can count on, download the calendar file below and import it.</p>
+    <h2 class="label"><span>Data</span></h2>
+    <div class="lines">
+      <button class="line" data-export><span>Export backup (JSON)</span><span class="chev">↓</span></button>
+      <button class="line" data-import><span>Import backup</span><span class="chev">↑</span></button>
+      <button class="line" data-ics><span>Download reminders as calendar (.ics)</span><span class="chev">↓</span></button>
     </div>
     <input type="file" accept="application/json" id="importfile" hidden>
-    <p class="stone mono" style="font-size:12px;margin-top:28px">${state.friends.length} friends · ${state.friends.reduce((n, f) => n + f.catchups.length, 0)} catch-ups · stored only on this device · build ${BUILD}</p>`;
+    <p class="mono muted" style="font-size:12px;margin-top:28px">${plural(state.friends.length, "friend")} · ${plural(state.friends.reduce((n, f) => n + f.catchups.length, 0), "catch-up")} · stored only on this device · build ${BUILD}</p>`;
 }
 
 // ---------- sheets ----------
@@ -159,15 +205,15 @@ function logSheet(preId) {
   const dateStr = (ms) => new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const html = `<h2>Log a catch-up <button data-close aria-label="Close">×</button></h2>
     <div class="field"><span class="lbl">Who</span><div class="who">
-      ${state.friends.map((f) => `<button data-who="${f.id}" class="${f.id === sel.who ? "on" : ""}"><span class="avatar">${esc(initials(f.name))}</span>${esc(f.name.split(" ")[0])}</button>`).join("")}
-      <button data-newfriend><span class="avatar" style="background:none;border:1px dashed var(--stone)">+</span>New</button></div></div>
+      ${[...state.friends].sort((a, b) => status(a, now()).daysLeft - status(b, now()).daysLeft).map((f) => `<button data-who="${f.id}" class="${f.id === sel.who ? "on" : ""}" aria-pressed="${f.id === sel.who}"><span class="dot">${f.id === sel.who ? ICON.check : esc(initials(f.name))}</span>${first(f.name)}</button>`).join("")}
+      <button data-newfriend><span class="dot new">+</span>New</button></div></div>
     <div class="field"><span class="lbl">When</span><div class="seg"><button data-when="today" class="on">Today</button><button data-when="yesterday">Yesterday</button><button data-when="pick">Pick a date</button></div>
       <input type="date" data-date value="${dateStr(now())}" max="${dateStr(now())}" style="margin-top:10px;display:none"></div>
     <div class="field"><span class="lbl">How</span><div class="chips">${HOWS.map((h) => `<button data-how="${h}" class="${h === sel.how ? "on" : ""}">${h}</button>`).join("")}</div></div>
     <div class="field"><span class="lbl">How was it</span><div class="chips">${RATINGS.map((r) => `<button data-rating="${r}">${r}</button>`).join("")}</div></div>
     <div class="field"><label>Note</label><textarea data-note placeholder="What did you talk about?" data-prefill="${esc(friendById(sel.who)?.reminderNote ?? "")}">${esc(friendById(sel.who)?.reminderNote ?? "")}</textarea></div>
     <div class="toggle"><div>Reset the reminder timer<small>Restarts the interval from this date</small></div><button class="switch on" data-reset aria-label="Reset timer"></button></div>
-    <button class="btn primary wide" data-save>✓ Save catch-up</button>
+    <button class="btn primary wide" data-save>${ICON.check} Save catch-up</button>
     <button class="link" data-sched-instead>Schedule the next one instead</button>`;
   openSheet(html, (el) => {
     const toggleGroup = (attr, key) => el.querySelectorAll(`[${attr}]`).forEach((b) => b.addEventListener("click", () => {
@@ -175,6 +221,7 @@ function logSheet(preId) {
       sel[key] = sel[key] === v && key === "rating" ? null : v;
       el.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle("on", x.getAttribute(attr) === sel[key]));
       if (attr === "data-when") el.querySelector("[data-date]").style.display = v === "pick" ? "" : "none";
+      if (attr === "data-who") el.querySelectorAll("[data-who]").forEach((x) => { const on = x.getAttribute(attr) === sel.who; x.setAttribute("aria-pressed", on); x.querySelector(".dot").innerHTML = on ? ICON.check : esc(initials(friendById(x.dataset.who).name)); });
       if (attr === "data-who") { const ta = el.querySelector("[data-note]"); const prev = ta.dataset.prefill ?? ""; if (ta.value.trim() === prev.trim()) { ta.value = friendById(v)?.reminderNote ?? ""; ta.dataset.prefill = ta.value; } }
     }));
     toggleGroup("data-who", "who"); toggleGroup("data-when", "when"); toggleGroup("data-how", "how"); toggleGroup("data-rating", "rating");
@@ -261,7 +308,7 @@ function scheduleSheet(id) {
     <div class="field"><span class="lbl">When</span><div class="chips">${quick.map(([l, d]) => `<button data-q="${d}">${l}</button>`).join("")}</div></div>
     <div class="field"><label>Or pick a date</label><input type="date" data-date value="${f.scheduled ? dateStr(f.scheduled) : dateStr(now() + DAY)}" min="${dateStr(now())}"></div>
     <div class="field"><label>Reminder note</label><textarea data-rnote placeholder="Plan, place, or what to bring up">${esc(f.reminderNote ?? "")}</textarea></div>
-    <p class="stone" style="font-size:14px">This moves their reminder to that day. Log the catch-up afterwards to restart the ${cadenceLabel(f.cadenceDays).replace("every ", "")} cadence.</p>
+    <p class="hint-p">This moves their reminder to that day. Log the catch-up afterwards to restart the ${cadenceLabel(f.cadenceDays).replace("every ", "")} cadence.</p>
     <button class="btn primary wide" data-save><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> Set reminder</button>
     <button class="link" data-ics-one>Add to calendar (.ics)</button>`, (el) => {
     el.querySelector("[data-close]").addEventListener("click", closeSheet);

@@ -58,18 +58,21 @@ export function ago(dateMs, now) {
   const d = daysBetween(dateMs, now);
   if (d <= 0) return "today";
   if (d === 1) return "yesterday";
-  if (d < 14) return `${d} d ago`;
-  if (d < 60) return `${Math.round(d / 7)} wk ago`;
-  if (d < 365) return `${Math.round(d / 30)} mo ago`;
-  return `${Math.round(d / 365)} yr ago`;
+  const n = (v, unit) => `${v} ${unit}${v === 1 ? "" : "s"} ago`;
+  if (d < 14) return n(d, "day");
+  if (d < 60) return n(Math.round(d / 7), "week");
+  if (d < 365) return n(Math.round(d / 30), "month");
+  return n(Math.round(d / 365), "year");
 }
 
-/** "every 3 wk", "every 2 mo" */
+/** "weekly", "every 3 wk", "monthly", "every 2 mo" */
 export function cadenceLabel(days) {
-  if (days === 1) return "daily";
-  if (days % 30 === 0) return `every ${days / 30} mo`;
-  if (days % 7 === 0) return `every ${days / 7} wk`;
-  return `every ${days} d`;
+  if (days === 1) return "every day";
+  if (days === 7) return "every week";
+  if (days === 30) return "every month";
+  if (days % 30 === 0) return `every ${days / 30} months`;
+  if (days % 7 === 0) return `every ${days / 7} weeks`;
+  return `every ${days} days`;
 }
 
 export function initials(name) {
@@ -81,12 +84,30 @@ export function initials(name) {
     .join("");
 }
 
-export function fmtDate(ms, opts = {}) {
-  return new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...opts });
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "Wed 16 Dec". Built by hand so every month is three letters (en-GB writes "Sept"). */
+export function fmtDate(ms) {
+  const d = new Date(ms);
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
 /** Friends that deserve a nudge today: overdue or due within 2 days, not already nudged today. */
 export function nudgesFor(friends, now, lastNudgedDay) {
   if (lastNudgedDay === startOfDay(now)) return [];
   return friends.filter((f) => status(f, now).daysLeft <= 2);
+}
+
+/**
+ * How far a friend is through their wait, for the heat strips.
+ * elapsed: days since the last catch-up (or since they were added); span: days from then to due;
+ * p: elapsed / span, clamped to 0..1.
+ */
+export function progress(friend, now) {
+  const last = lastCatchup(friend);
+  const from = last ? startOfDay(last.date) : startOfDay(friend.createdAt ?? now);
+  const span = Math.max(1, daysBetween(from, dueDate(friend, now)));
+  const elapsed = Math.max(0, daysBetween(from, now));
+  return { elapsed, span, p: Math.min(1, elapsed / span) };
 }
