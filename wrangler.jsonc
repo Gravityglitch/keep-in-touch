@@ -1,0 +1,13 @@
+{
+  "name": "keepintouch",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "."
+  },
+  "routes": [
+    {
+      "pattern": "keepintouch.thetwoxproject.com",
+      "custom_domain": true
+    }
+  ]
+}
